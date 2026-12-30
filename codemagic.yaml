@@ -11,6 +11,7 @@ workflows:
     scripts:
       - name: Unzip source
         script: |
+          set -euo pipefail
           ZIP=$(ls -1 *.zip | head -1)
           echo "ZIP=$ZIP"
           mkdir -p src
@@ -21,12 +22,13 @@ workflows:
         script: brew install xcodegen
       - name: Generate project
         script: |
+          set -euo pipefail
           cd src
           xcodegen generate
       - name: Build unsigned IPA
         script: |
+          set -euo pipefail
           cd src
-          set -o pipefail
           xcodebuild build \
             -project ChampionsAssist.xcodeproj \
             -scheme ChampionsAssist \
