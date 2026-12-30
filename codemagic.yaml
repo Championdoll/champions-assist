@@ -1,0 +1,52 @@
+# ChampionsAssist Codemagic用ワークフロー
+# GitHubリポジトリの直下に codemagic.yaml として置くと、
+# ChampionsAssist-source.zip を展開して未署名IPAを作成します。
+workflows:
+  unsigned-ipa:
+    name: ChampionsAssist unsigned IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Unzip source
+        script: |
+          ZIP=$(ls -1 *.zip | head -1)
+          echo "ZIP=$ZIP"
+          mkdir -p src
+          unzip -q "$ZIP" -d src
+          ls -la src
+          test -f src/project.yml
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate project
+        script: |
+          cd src
+          xcodegen generate
+      - name: Build unsigned IPA
+        script: |
+          cd src
+          set -o pipefail
+          xcodebuild build \
+            -project ChampionsAssist.xcodeproj \
+            -scheme ChampionsAssist \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO | tee ../build.log
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          test -f "$APP/dex.json"
+          test -d "$APP/PlugIns/BroadcastExtension.appex"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ../ChampionsAssist-unsigned.ipa Payload
+          ls -lh ../ChampionsAssist-unsigned.ipa
+    artifacts:
+      - ChampionsAssist-unsigned.ipa
+      - build.log
