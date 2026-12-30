@@ -44,6 +44,12 @@ workflows:
           test -n "$APP"
           test -f "$APP/dex.json"
           test -d "$APP/PlugIns/BroadcastExtension.appex"
+          # 拡張のInfo.plistに必須キーがないと実機インストールで
+          # placeholder作成に失敗するため、ビルド時に確認する
+          EXT_PLIST="$APP/PlugIns/BroadcastExtension.appex/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$EXT_PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$EXT_PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$EXT_PLIST"
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP" Payload/
