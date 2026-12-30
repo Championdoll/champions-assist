@@ -1,0 +1,96 @@
+# ChampionsAssist ブートストラップ用ワークフロー（改善版）
+# GitHubのリポジトリで .github/workflows/build.yml としてこの内容を作成し、
+# ChampionsAssist-source.zip をアップロードすると未署名IPAを作成します。
+# 改善点: 利用可能なiPhoneシミュレータを自動選択し、テストが失敗しても
+# IPA作成まで進みます（テスト結果とログはArtifactsに残ります）。
+name: Build IPA from uploaded zip
+on:
+  push:
+    paths:
+      - "**.zip"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        run: |
+          ZIP=$(ls -1 *.zip | head -1)
+          echo "ZIP=$ZIP"
+          mkdir -p src
+          unzip -q "$ZIP" -d src
+          if [ "$(ls -1 src | wc -l | tr -d ' ')" = "1" ] && [ -d "src/$(ls -1 src)" ]; then
+            TOP=$(ls -1 src)
+            mv "src/$TOP"/* src/ 2>/dev/null || true
+            mv "src/$TOP"/.[!.]* src/ 2>/dev/null || true
+            rmdir "src/$TOP" 2>/dev/null || true
+          fi
+          ls -la src
+          test -f src/project.yml
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: src
+        run: xcodegen generate
+      - name: Run unit tests (non-blocking)
+        id: tests
+        continue-on-error: true
+        working-directory: src
+        run: |
+          SIM=$(xcrun simctl list devices available | sed -n 's/^[[:space:]]*\(iPhone[^()]*\) (.*/\1/p' | head -1 | sed 's/[[:space:]]*$//')
+          echo "Simulator: ${SIM:-none}"
+          if [ -z "$SIM" ]; then
+            echo "No iPhone simulator available; skipping tests." | tee ../test.log
+            exit 1
+          fi
+          set -o pipefail
+          xcodebuild test \
+            -project ChampionsAssist.xcodeproj \
+            -scheme ChampionsAssist \
+            -destination "platform=iOS Simulator,name=$SIM" \
+            CODE_SIGNING_ALLOWED=NO | tee ../test.log
+      - name: Build unsigned IPA
+        working-directory: src
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ChampionsAssist.xcodeproj \
+            -scheme ChampionsAssist \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO | tee ../build.log
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          test -f "$APP/dex.json"
+          test -d "$APP/PlugIns/BroadcastExtension.appex"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ../ChampionsAssist-unsigned.ipa Payload
+          ls -lh ../ChampionsAssist-unsigned.ipa
+          echo "### ChampionsAssist" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Tests: ${{ steps.tests.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- IPA: ChampionsAssist-unsigned-ipa (Artifacts)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChampionsAssist-unsigned-ipa
+          path: ChampionsAssist-unsigned.ipa
+          retention-days: 30
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            test.log
+            build.log
+          if-no-files-found: ignore
