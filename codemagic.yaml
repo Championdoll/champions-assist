@@ -49,6 +49,11 @@ workflows:
           cp -R "$APP" Payload/
           zip -qry ../ChampionsAssist-unsigned.ipa Payload
           ls -lh ../ChampionsAssist-unsigned.ipa
+          # IPA単体はiPhoneのSafariでダウンロードできないため、
+          # zipに入れたものも成果物にする
+          zip -qj ../ChampionsAssist-ipa.zip ../ChampionsAssist-unsigned.ipa
+          ls -lh ../ChampionsAssist-ipa.zip
     artifacts:
       - ChampionsAssist-unsigned.ipa
+      - ChampionsAssist-ipa.zip
       - build.log
